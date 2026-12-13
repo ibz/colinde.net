@@ -1,0 +1,677 @@
+{# Homepage: a shuffle radio over all episodes (originally based on SimplePod's
+   index.html — see Credits in README.md).
+
+   On top of the basic shuffle it adds:
+   1. "Option C" handoff: if the visitor arrives because an episode page
+      finished playing (flag in sessionStorage), try to auto-start the first
+      shuffled track so the radio keeps going.
+   2. Lazy lyrics: the index carries only a per-song `data-has-lyrics` flag and
+      the song's own URL — never the lyric text. When a track starts, its
+      lyrics are fetched on demand from its episode page (.episode-content),
+      cached, and shown beneath it. The next track is prefetched so the panel
+      updates instantly.
+
+   Playback uses a SINGLE <audio> element that lives in a fixed bar at the bottom
+   of the screen and NEVER moves in the DOM — only its `src` and the title label
+   change between tracks. Two reasons: (1) mobile browsers grant playback
+   permission per media element via user gesture, so reusing the one the listener
+   unlocked is what lets the radio roll on with the screen off; (2) moving a media
+   element in the DOM can make the browser drop its media session and suspend
+   background audio, so we keep it put. The episode list only highlights whichever
+   track is current. #}
+{% extends "base.html" %}
+
+{% block title %}{{ section.extra.seo_title | default(value=config.title) }}{% endblock title %}
+{% block extra_head %}
+{% include "partials/og_section.html" %}
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@graph": [
+    {
+        "@type": "WebSite",
+        "@id": {{ (config.base_url ~ "/#website") | json_encode | safe }},
+        "name": {{ config.title | json_encode | safe }},
+        "alternateName": "colinde.net",
+        "url": {{ (config.base_url ~ "/") | json_encode | safe }},
+        "description": {{ config.description | json_encode | safe }},
+        "inLanguage": "ro",
+        "publisher": {"@id": {{ (config.base_url ~ "/#organization") | json_encode | safe }}}
+    },
+    {% include "partials/organization_jsonld.html" %}
+    ]
+}
+</script>
+{% endblock extra_head %}
+
+{% block content %}
+<style>
+    /* The homepage hero already shows the logo large; hide the small nav copy
+       here so it isn't shown twice on the index (it stays on other pages). */
+    nav .podcast-logo {
+        display: none;
+    }
+
+    /* Short intro under the title: centered, muted, so the player stays the
+       focus. */
+    .home-intro {
+        max-width: 36rem;
+        margin: -0.5rem auto 1.5rem;
+        text-align: center;
+    }
+    .home-intro p {
+        color: var(--pico-muted-color);
+    }
+    .home-intro p:last-child {
+        margin-bottom: 0;
+    }
+
+    /* Hide every episode until JS shuffles them and reveals the first (avoids a flash of all). */
+    .episodes-list[data-random-single] .episode-preview {
+        display: none;
+    }
+
+    /* Previously played episodes lingering above the current one are dimmed. */
+    .episodes-list .episode-preview.is-history {
+        opacity: 0.5;
+        transition: opacity 0.3s ease;
+    }
+
+    /* The current (playing) episode is highlighted in the list. */
+    .episodes-list .episode-preview.is-current {
+        border-left: 3px solid var(--pico-primary, #1095c1);
+        padding-left: 0.75rem;
+    }
+
+    /* Logo separator between previously-played tracks and the current one —
+       same size as the initial hero logo. */
+    #divider-logo {
+        display: block;
+        width: 200px;
+        height: 200px;
+        max-width: 100%;
+        margin: 1.5rem auto;
+        border-radius: 20px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    }
+    #divider-logo[hidden] {
+        display: none;
+    }
+
+    /* Sticky player bar: one <audio> element, fixed at the bottom, never moved.
+       Keeping it out of the list is what stops the media session from being
+       dropped mid-track on a locked screen. */
+    #radio-bar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1000;
+        background: var(--pico-background-color, #fff);
+        border-top: 1px solid var(--pico-muted-border-color, #ccc);
+        padding: 0.5rem 1rem calc(0.5rem + env(safe-area-inset-bottom));
+        box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.08);
+    }
+    #radio-now {
+        font-size: 0.9rem;
+        font-weight: 600;
+        margin-bottom: 0.35rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    #radio-bar audio {
+        width: 100%;
+        display: block;
+    }
+    /* Keep list content clear of the fixed bar. */
+    body {
+        padding-bottom: 8rem;
+    }
+
+    /* Per-track buttons: history episodes get "Replay" (loads that track into the
+       shared player); the current episode gets the round play/pause + next
+       controls (below). Future episodes are hidden, so they show neither. */
+    .episode-preview .replay-btn {
+        display: none;
+    }
+    .episode-preview.is-history .replay-btn {
+        display: inline-block;
+        margin-top: 0.5rem;
+        width: auto;
+        padding: 0.25rem 0.75rem;
+    }
+
+    /* Only the current episode's title links to its page. Previously played
+       episodes are not clickable through — they offer Replay instead. */
+    .episode-preview.is-history h2 a {
+        pointer-events: none;
+        color: inherit;
+        text-decoration: none;
+        cursor: default;
+    }
+
+    /* Round controls on the current track: a big play/pause toggle for the
+       shared player (play icon while it is idle -- not started, autoplay
+       blocked, paused -- pause icon while it runs; JS keeps is-idle on the list
+       in sync) and a "next track" button to its right. Without JS they never
+       show (the js-controls class is added by the script). */
+    .episode-preview .track-controls {
+        display: none;
+    }
+    .episodes-list.js-controls .episode-preview.is-current .track-controls {
+        display: flex;
+    }
+
+    /* Lyrics of the currently playing song, lazy-loaded from its episode page. */
+    .episode-preview .episode-lyrics {
+        margin-top: 0.75rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--pico-muted-border-color, #ccc);
+    }
+    .episode-preview .episode-lyrics .lyrics-loading {
+        opacity: 0.6;
+        font-style: italic;
+    }
+</style>
+<noscript>
+    <style>
+        /* No JS: fall back to showing all episodes. */
+        .episodes-list[data-random-single] .episode-preview {
+            display: block;
+        }
+    </style>
+</noscript>
+<section>
+    {% if config.extra.show_hero is not defined or config.extra.show_hero %}
+    <div class="hero-section">
+        {% if config.extra.podcast_logo %}
+        <img src="{{ get_url(path=config.extra.podcast_logo, cachebust=true) }}" alt="{{ config.title }}" class="hero-logo">
+        {% endif %}
+        <h1>{{ config.title }}</h1>
+    </div>
+
+    {% if config.extra.podcast_description %}
+    <div class="podcast-description">
+        {{ config.extra.podcast_description | safe }}
+    </div>
+    {% endif %}
+    {% endif %}
+
+    {# Short crawlable intro (the list below hides all but the current track):
+       the Markdown body of content/_index.md. #}
+    {% if section.content %}
+    <div class="home-intro">
+        {{ section.content | safe }}
+    </div>
+    {% endif %}
+
+    {% if section.pages %}
+    <div class="episodes-list" data-random-single>
+        {% for episode in section.pages %}
+        {# has-lyrics is a tiny boolean flag (not the lyric text): a real
+           transcript exists when the episode scored above zero. #}
+        {# The audio URL rides as a data attribute; there is no per-episode
+           <audio> element. The single fixed player in the bottom bar has its
+           src swapped to whichever track is current, so the element the listener
+           unlocked keeps playing across tracks even with the screen locked. #}
+        <article class="episode-preview" data-has-lyrics="{% if episode.extra.transcription_score | default(value=0) > 0 %}true{% else %}false{% endif %}"{% if episode.extra.audio_file %} data-audio-src="{% if config.extra.media_prefix %}{{ config.extra.media_prefix }}{{ episode.extra.audio_file }}{% else %}{{ get_url(path=episode.extra.audio_file) }}{% endif %}" data-title="{{ episode.title }}"{% if episode.extra.author %} data-author="{{ episode.extra.author }}"{% endif %}{% endif %}>
+            <h2><a href="{{ episode.permalink }}">{{ episode.title }}</a></h2>
+            <div class="episode-meta">
+                {% if episode.extra.author %}
+                <span class="author">de {{ episode.extra.author }}</span>
+                {% endif %}
+            </div>
+            {% if episode.description %}
+            <p>{{ episode.description }}</p>
+            {% endif %}
+            {% if episode.extra.audio_file %}
+            {% include "partials/track_controls.html" %}
+            <button type="button" class="replay-btn secondary" aria-label="Repetă piesa">↻ Repetă</button>
+            {% endif %}
+        </article>
+        {% endfor %}
+    </div>
+
+    {# Logo separator: JS moves this just before the current track, but only when
+       previously-played ("Repetă") tracks are stacked above it. Hidden otherwise. #}
+    {% if config.extra.podcast_logo %}
+    <img src="{{ get_url(path=config.extra.podcast_logo, cachebust=true) }}" alt="{{ config.title }}" id="divider-logo" hidden>
+    {% endif %}
+
+    {# The one and only player — a fixed bar at the bottom. It NEVER moves in the
+       DOM; only its `src` and the title label change. #}
+    <div id="radio-bar">
+        <div id="radio-now"><span id="radio-title"></span></div>
+        <audio id="radio-player" controls preload="auto" data-site-title="{{ config.title }}">
+            Browserul tău nu poate reda acest fișier audio.
+        </audio>
+    </div>
+    {% else %}
+    <p>Nicio piesă disponibilă momentan.</p>
+    {% endif %}
+
+
+</section>
+
+<script>
+    (function () {
+        // Randomize the episode order on every page load, then start from the
+        // first one in that shuffled order.
+        var list = document.querySelector('.episodes-list[data-random-single]');
+        if (list) {
+            var articles = Array.prototype.slice.call(
+                list.querySelectorAll('.episode-preview')
+            );
+            // Fisher–Yates shuffle.
+            for (var i = articles.length - 1; i > 0; i--) {
+                var j = Math.floor(Math.random() * (i + 1));
+                var tmp = articles[i];
+                articles[i] = articles[j];
+                articles[j] = tmp;
+            }
+            // Guarantee the 2nd track always has lyrics (still random among
+            // those that do) so the lyrics panel is showcased early. The 1st
+            // track is left as shuffled; if position 2 lacks lyrics we swap in
+            // a random lyrics-having episode from elsewhere in the list.
+            var hasLyrics = function (a) {
+                return a.getAttribute('data-has-lyrics') === 'true';
+            };
+            if (articles.length > 1 && !hasLyrics(articles[1])) {
+                var candidates = [];
+                for (var k = 1; k < articles.length; k++) {
+                    if (hasLyrics(articles[k])) {
+                        candidates.push(k);
+                    }
+                }
+                if (candidates.length) {
+                    var pick = candidates[Math.floor(Math.random() * candidates.length)];
+                    var swap = articles[1];
+                    articles[1] = articles[pick];
+                    articles[pick] = swap;
+                }
+            }
+            // Re-append in the shuffled order so the DOM order (which drives
+            // "play the next one") matches the randomized order.
+            articles.forEach(function (article) {
+                list.appendChild(article);
+            });
+        }
+
+        // The ordered list of playable tracks (articles that carry audio),
+        // in the shuffled DOM order, plus the single shared <audio> element.
+        var tracks = Array.prototype.slice.call(
+            document.querySelectorAll('.episode-preview[data-audio-src]')
+        );
+        var audioEl = document.getElementById('radio-player');
+        var titleEl = document.getElementById('radio-title');
+        var dividerLogo = document.getElementById('divider-logo');
+        var heroLogo = document.querySelector('.hero-logo');
+        var currentIndex = -1;
+
+        // How many previously played episodes stay visible behind the current one.
+        var HISTORY = 15;
+        // Episodes in the order they started playing (the playback history).
+        var history = [];
+
+        // --- Lazy lyrics: fetched from each song's own episode page on demand. ---
+        var lyricsCache = {};      // permalink -> lyrics HTML ('' when none)
+        var lyricsAbort = null;    // in-flight fetch, cancelled when the user skips
+        var currentArticle = null; // the article whose lyrics should be visible
+
+        function articleUrl(article) {
+            var a = article && article.querySelector('h2 a');
+            return a ? a.href : null;
+        }
+
+        // Fetch (once, then cache) the lyrics HTML for an article's episode page.
+        function fetchLyrics(article, signal) {
+            var url = articleUrl(article);
+            if (!url) {
+                return Promise.resolve('');
+            }
+            if (lyricsCache[url] !== undefined) {
+                return Promise.resolve(lyricsCache[url]);
+            }
+            return fetch(url, { signal: signal })
+                .then(function (resp) { return resp.text(); })
+                .then(function (html) {
+                    var doc = new DOMParser().parseFromString(html, 'text/html');
+                    var content = doc.querySelector('.episode-content');
+                    // The lyric-correction invitation lives outside .episode-content
+                    // (in page.html), so fetching this element never includes it.
+                    var out = content ? content.innerHTML.trim() : '';
+                    lyricsCache[url] = out;
+                    return out;
+                });
+        }
+
+        // Warm the cache for an article (e.g. the next track) without showing it.
+        function prefetchLyrics(article) {
+            if (article && article.getAttribute('data-has-lyrics') === 'true') {
+                fetchLyrics(article).catch(function () { /* ignore */ });
+            }
+        }
+
+        // Show the current song's lyrics, fetching on demand; clear stale ones.
+        function showLyricsFor(article) {
+            if (!article) {
+                return;
+            }
+            currentArticle = article;
+            // Drop lyrics left behind on any other (history) article.
+            document.querySelectorAll('.episode-preview .episode-lyrics').forEach(function (el) {
+                if (el.closest('.episode-preview') !== article) {
+                    el.remove();
+                }
+            });
+            if (article.getAttribute('data-has-lyrics') !== 'true') {
+                return; // instrumental / no transcript -> no panel
+            }
+            var box = article.querySelector('.episode-lyrics');
+            if (!box) {
+                box = document.createElement('div');
+                box.className = 'episode-lyrics';
+                article.appendChild(box);
+            }
+            var url = articleUrl(article);
+            if (lyricsCache[url] !== undefined) {
+                box.innerHTML = lyricsCache[url];
+                return;
+            }
+            box.innerHTML = '<p class="lyrics-loading">…</p>';
+            if (lyricsAbort) {
+                lyricsAbort.abort();
+            }
+            lyricsAbort = new AbortController();
+            fetchLyrics(article, lyricsAbort.signal).then(function (html) {
+                // Only inject if this is still the song the listener is on.
+                if (currentArticle === article) {
+                    box.innerHTML = html;
+                }
+            }).catch(function () { /* aborted or failed */ });
+        }
+
+        // Mark this article as the current one: record it in the history and
+        // show the current episode plus the previous HISTORY ones, hiding the rest.
+        function showArticleFor(article) {
+            if (!article) {
+                return;
+            }
+            if (history[history.length - 1] !== article) {
+                history.push(article);
+            }
+            // The rolling window of articles that should stay visible.
+            var visible = history.slice(-(HISTORY + 1));
+            tracks.forEach(function (otherArticle) {
+                var isVisible = visible.indexOf(otherArticle) !== -1;
+                otherArticle.style.display = isVisible ? 'block' : 'none';
+                // Dim the visible ones that aren't the current episode.
+                otherArticle.classList.toggle(
+                    'is-history', isVisible && otherArticle !== article
+                );
+                otherArticle.classList.toggle('is-current', otherArticle === article);
+            });
+            // Drop the logo in as a separator right before the current track, but
+            // only when previously-played tracks are stacked above it.
+            if (dividerLogo) {
+                if (visible.length > 1) {
+                    dividerLogo.hidden = false;
+                    list.insertBefore(dividerLogo, article);
+                    // The logo now shows above the current track, so hide the
+                    // hero copy at the top — otherwise it appears twice.
+                    if (heroLogo) { heroLogo.style.display = 'none'; }
+                } else {
+                    dividerLogo.hidden = true;
+                    if (heroLogo) { heroLogo.style.display = ''; }
+                }
+            }
+            // Keep the current episode in view now that played ones stack above it.
+            article.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        // --- Pre-buffer the next track's full audio into the HTTP cache. ---
+        // On a locked Android screen, background network is throttled, so if the
+        // next MP3 has to be fetched at the moment of the track switch there is a
+        // silent buffering gap. Chrome treats "no audio" as "stopped" and suspends
+        // the tab, killing playback shortly after the jump. The audio is served
+        // same-origin (colinde.net/media/… via a Cloudflare Worker over R2), so a
+        // plain GET here stores a normal, range-capable response that the <audio>
+        // element reuses at the swap with no background network — which is what
+        // survives the locked screen. (Cross-origin would return an opaque body we
+        // could neither drain nor reliably reuse, hence the same-origin routing.)
+        var prefetchedAudio = {};
+        function prefetchAudio(article) {
+            if (!article) {
+                return;
+            }
+            var url = article.getAttribute('data-audio-src');
+            if (!url || prefetchedAudio[url]) {
+                return;
+            }
+            prefetchedAudio[url] = true;
+            fetch(url, { cache: 'force-cache' })
+                .then(function (r) { return r.blob(); }) // drain so it's fully stored
+                .catch(function () { prefetchedAudio[url] = false; }); // allow retry
+        }
+
+        // Reflect the current track on the OS lock screen / media controls, so
+        // the browser treats us as an ongoing audio session (which is what keeps
+        // the audio alive when the screen is off) and the listener can skip.
+        var logoImg = document.querySelector('.hero-logo, .podcast-logo');
+        function updateMediaSession(article) {
+            if (!('mediaSession' in navigator)) {
+                return;
+            }
+            var meta = { title: article.getAttribute('data-title') || document.title };
+            var author = article.getAttribute('data-author');
+            if (author) {
+                meta.artist = author;
+            }
+            meta.album = audioEl.getAttribute('data-site-title') || '';
+            if (logoImg && logoImg.src) {
+                meta.artwork = [{ src: logoImg.src }];
+            }
+            try {
+                navigator.mediaSession.metadata = new MediaMetadata(meta);
+            } catch (e) {}
+        }
+
+        // Update the fixed player's title label for the current article.
+        function updateBarTitle(article) {
+            if (!titleEl) {
+                return;
+            }
+            var t = article.getAttribute('data-title') || '';
+            var author = article.getAttribute('data-author');
+            titleEl.textContent = author ? (t + ' — ' + author) : t;
+        }
+
+        // Point the fixed player at `article`'s track, update the surrounding UI,
+        // and (optionally) start playback. The <audio> element itself never moves
+        // in the DOM — only its `src` changes — because it is the same element the
+        // listener first unlocked, so play() works even while the phone is locked.
+        function playTrack(index, autoplay) {
+            if (index < 0 || index >= tracks.length) {
+                return;
+            }
+            currentIndex = index;
+            var article = tracks[index];
+            var src = article.getAttribute('data-audio-src');
+            if (audioEl.getAttribute('src') !== src) {
+                audioEl.setAttribute('src', src);
+                // Setting src reloads the element; the next track was already
+                // warmed into the HTTP cache by prefetchAudio, so this reads from
+                // cache with no locked-screen network stall.
+            }
+            updateBarTitle(article);
+            showArticleFor(article);
+            showLyricsFor(article);
+            updateMediaSession(article);
+            // Warm the next track's audio AND lyrics now, while this one plays.
+            prefetchAudio(tracks[index + 1]);
+            prefetchLyrics(tracks[index + 1]);
+            if (autoplay) {
+                audioEl.play().catch(function () {
+                    // Autoplay blocked (e.g. across the Option C navigation with
+                    // no prior gesture); the track is revealed, so the listener
+                    // just presses play.
+                });
+            }
+        }
+
+        // Per-track buttons (a click is a user gesture, so play() is allowed):
+        //  - Replay (history episodes): load that track into the shared player.
+        //  - Play/pause and next (current episode): toggle the player / jump.
+        if (list) {
+            list.addEventListener('click', function (e) {
+                var replay = e.target.closest('.replay-btn');
+                if (replay) {
+                    var idx = tracks.indexOf(replay.closest('.episode-preview'));
+                    if (idx !== -1) {
+                        playTrack(idx, true);
+                    }
+                    return;
+                }
+                if (e.target.closest('.big-next-btn')) {
+                    playTrack(currentIndex + 1, true);
+                    return;
+                }
+                if (e.target.closest('.big-play-btn')) {
+                    if (audioEl.paused) {
+                        audioEl.play().catch(function () {});
+                    } else {
+                        audioEl.pause();
+                    }
+                }
+            });
+        }
+
+        // Play/pause toggle: list.is-idle (play icon) while the player is not
+        // running, pause icon while it is. A track change briefly pauses the
+        // element (ended -> new src -> play), so only flip to the play icon once
+        // the player has stayed paused for a moment.
+        if (list && tracks.length) {
+            var idleTimer = null;
+            var applyIdle = function (idle) {
+                list.classList.toggle('is-idle', idle);
+                list.querySelectorAll('.big-play-btn').forEach(function (btn) {
+                    btn.setAttribute('aria-label', idle ? 'Ascultă' : 'Pauză');
+                });
+            };
+            var setIdle = function (idle) {
+                clearTimeout(idleTimer);
+                if (!idle) {
+                    applyIdle(false);
+                    return;
+                }
+                idleTimer = setTimeout(function () {
+                    if (audioEl.paused) {
+                        applyIdle(true);
+                    }
+                }, 500);
+            };
+            list.classList.add('js-controls');
+            applyIdle(true);
+            audioEl.addEventListener('play', function () { setIdle(false); });
+            audioEl.addEventListener('playing', function () { setIdle(false); });
+            audioEl.addEventListener('pause', function () { setIdle(true); });
+        }
+
+        if (tracks.length) {
+            audioEl.addEventListener('ended', function () {
+                // Same element, next src: this is the line that used to fail on
+                // a locked phone (it called play() on an untouched element).
+                playTrack(currentIndex + 1, true);
+            });
+
+            // Keep the OS media session's state in sync. Pinning playbackState to
+            // "playing" across the track boundary stops Android from tearing the
+            // session (and the tab's background audio allowance) down mid-switch.
+            if ('mediaSession' in navigator) {
+                audioEl.addEventListener('play', function () {
+                    navigator.mediaSession.playbackState = 'playing';
+                });
+                audioEl.addEventListener('pause', function () {
+                    // 'ended' also fires pause; don't flip to paused when we're
+                    // about to roll straight into the next track.
+                    if (!audioEl.ended) {
+                        navigator.mediaSession.playbackState = 'paused';
+                    }
+                });
+                var updatePosition = function () {
+                    if (navigator.mediaSession.setPositionState &&
+                        isFinite(audioEl.duration) && audioEl.duration > 0) {
+                        try {
+                            navigator.mediaSession.setPositionState({
+                                duration: audioEl.duration,
+                                position: Math.min(audioEl.currentTime, audioEl.duration),
+                                playbackRate: audioEl.playbackRate || 1
+                            });
+                        } catch (e) {}
+                    }
+                };
+                audioEl.addEventListener('loadedmetadata', updatePosition);
+                audioEl.addEventListener('timeupdate', updatePosition);
+            }
+
+            // Media Session skip controls (lock screen / headset buttons).
+            if ('mediaSession' in navigator) {
+                navigator.mediaSession.setActionHandler('play', function () {
+                    audioEl.play().catch(function () {});
+                });
+                navigator.mediaSession.setActionHandler('pause', function () {
+                    audioEl.pause();
+                });
+                navigator.mediaSession.setActionHandler('nexttrack', function () {
+                    playTrack(currentIndex + 1, true);
+                });
+                navigator.mediaSession.setActionHandler('previoustrack', function () {
+                    playTrack(currentIndex - 1, true);
+                });
+            }
+
+            // Decide where to start. If we arrived from an episode page (its Skip
+            // button, or it finished playing), resume from the track AFTER the one
+            // we came from — keeping that episode as a Repetă-able previous — so
+            // the listener can go forward or back from where they were. Otherwise
+            // start at the top of the shuffle. Autoplay across the navigation may
+            // be blocked; if so the track is revealed and the listener taps play.
+            var startedFrom = false;
+            var autoplayIntent = false;
+            try {
+                autoplayIntent = sessionStorage.getItem('colinde:radio-autoplay') === '1';
+                var fromUrl = sessionStorage.getItem('colinde:radio-from');
+                sessionStorage.removeItem('colinde:radio-autoplay');
+                sessionStorage.removeItem('colinde:radio-from');
+                if (fromUrl) {
+                    var strip = function (u) { return (u || '').replace(/\/+$/, ''); };
+                    var p = -1;
+                    for (var qi = 0; qi < tracks.length; qi++) {
+                        if (strip(articleUrl(tracks[qi])) === strip(fromUrl)) {
+                            p = qi;
+                            break;
+                        }
+                    }
+                    if (p !== -1) {
+                        // Reveal the came-from episode as the previous track, then
+                        // move to the next (wrapping to the top if it was last).
+                        playTrack(p, false);
+                        playTrack(p + 1 < tracks.length ? p + 1 : 0, autoplayIntent);
+                        startedFrom = true;
+                    }
+                }
+            } catch (e) {}
+
+            if (!startedFrom) {
+                // Reveal the first track and arm the player.
+                playTrack(0, false);
+                if (autoplayIntent) {
+                    audioEl.play().catch(function () {});
+                }
+            }
+        }
+    })();
+</script>
+{% include "partials/repeat_script.html" %}
+{% endblock content %}

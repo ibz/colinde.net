@@ -1,0 +1,11 @@
+{#- Share preview (Open Graph) for a section page: the homepage, the list,
+    About. Song pages have their own in page.html. The title is the head
+    title (extra.seo_title), without the " | Colinde" suffix. -#}
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ section.extra.seo_title | default(value=section.title | default(value=config.title)) }}">
+<meta property="og:description" content="{{ section.description | default(value=config.description) }}">
+<meta property="og:url" content="{{ section.permalink | safe }}">
+{% if config.extra.podcast_logo %}<meta property="og:image" content="{{ get_url(path=config.extra.podcast_logo) }}">
+<meta property="og:image:width" content="800">
+<meta property="og:image:height" content="800">
+<meta property="og:image:alt" content="{{ config.title }}">{% endif %}

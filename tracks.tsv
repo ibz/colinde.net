@@ -1,0 +1,42 @@
+# Per-track settings for generate.sh, keyed by YouTube id (tab-separated).
+# trim = seconds cut from the start of the MP3; author/title replace what the
+# filename gives (use them for diacritics). Empty field = default.
+# youtube_id	trim	author	title
+
+# Mănăstirea Cămârzani
+rlUpYGk1d4A		Mănăstirea Cămârzani	Astăzi s-a născut Hristos
+4zi2Z2Dfg-M		Mănăstirea Cămârzani	Când fost-a prunc micuț Iisus
+xsx_h3Fu-pM		Mănăstirea Cămârzani	Cel făr' de-nceput
+edVTYaJQgzM		Mănăstirea Cămârzani	Colo sus
+rAx78kOqyc4		Mănăstirea Cămârzani	Deschide ușa, creștine
+RCG4qSVo7bk		Mănăstirea Cămârzani	E iarna grea
+fEOI3LrnH3E		Mănăstirea Cămârzani	Mare minune
+YXq2qPQv_5U		Mănăstirea Cămârzani	Pe strada din Viflaim
+72z31w4VQ-E		Mănăstirea Cămârzani	Steaua sus răsare
+eudXxzAZJ5I		Mănăstirea Cămârzani	Trei crai de la răsărit
+URfakflo92E		Mănăstirea Cămârzani	Trei păstori
+
+# Ștefan Hrușcă — Crăciunul cu Hrușcă (5 s intro cut from every track)
+RXJjU7xRd8c	5	Ștefan Hrușcă	Primiți colinda
+_eMV09ocqZQ	5	Ștefan Hrușcă	Linu-i lin
+sANLr5DPWLw	5	Ștefan Hrușcă	Trei păstori
+ec92wcIFwn4	5	Ștefan Hrușcă	Cerul și pământul
+avi4OwgWcz4	5	Ștefan Hrușcă	Când fost-a prunc micuț Isus
+ocpnuGCfgeo	5	Ștefan Hrușcă	Pe strada din Viflaim
+ZaMT_FvrnQ4	5	Ștefan Hrușcă	Trei crai
+UBt_Gm60u8s	5	Ștefan Hrușcă	Vine marea
+PqN_iIXOvKI	5	Ștefan Hrușcă	Izvor, izvoraș
+WyOJZb0E7K8	5	Ștefan Hrușcă	Pom înrămuratu'
+q9pXPb3UenI	5	Ștefan Hrușcă	Junelu-i tinerelu'
+HLD7ZOCp_As	5	Ștefan Hrușcă	O, ce veste minunată!
+m6xu9A1Mgco	5	Ștefan Hrușcă	Coborât-o coborât
+uCNW-QyT6do	5	Ștefan Hrușcă	Zăurel de zăurel
+MD6KZmsAXtA	5	Ștefan Hrușcă	Creștinilor, noi astăzi...
+hKBd6FpwRvo	5	Ștefan Hrușcă	Flori de măr
+-LKh22GjL08	5	Ștefan Hrușcă	În poarta la Țarigrad
+cbvMFJBTPtg	5	Ștefan Hrușcă	Deschide ușa, creștine!
+4T4gVkyHMSo	5	Ștefan Hrușcă	La săvârșitu' lumii
+ElUcUDf1BF0	5	Ștefan Hrușcă	Sus, sus, sus pe lângă lună
+7fL_2HkMNNM	5	Ștefan Hrușcă	Florile dalbe
+juV2e_hmVdQ	5	Ștefan Hrușcă	Măruț, mărgăritar
+YzZPIlPYlOM	5	Ștefan Hrușcă	Sloboză-ne gazda-n tindă!

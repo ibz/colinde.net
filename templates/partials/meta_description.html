@@ -1,0 +1,14 @@
+{#- Meta description for an episode page: an explicit `description` wins;
+    otherwise build one from the title, duration and (when transcribed) the
+    opening of the lyrics, so no page ships an empty description. -#}
+{%- if page.description -%}
+    {{ page.description }}
+{%- elif page.extra.transcription_score | default(value=0) > 0 -%}
+    „{{ page.title }}”{% if page.extra.author %} – {{ page.extra.author }}{% endif %}, colindă cu versuri: {{ page.content | striptags | replace(from="&quot;", to='"') | replace(from="&#39;", to="'") | replace(from="&amp;", to="&") | replace(from="\n", to=" ") | trim | truncate(length=130) }}
+{%- else -%}
+    Ascultă „{{ page.title }}”
+    {%- if page.extra.author %} – {{ page.extra.author }}{% endif %}, colindă românească tradițională
+    {%- if page.extra.instrumental %} (instrumental{% if page.extra.duration %}, {{ page.extra.duration }}{% endif %})
+    {%- elif page.extra.duration %} ({{ page.extra.duration }})
+    {%- endif %}. Ascultă online gratuit sau descarcă MP3.
+{%- endif -%}

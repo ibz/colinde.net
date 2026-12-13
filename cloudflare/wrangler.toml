@@ -1,0 +1,8 @@
+name = "colinde-media-proxy"
+main = "media-proxy.js"
+compatibility_date = "2024-05-01"
+
+# Serve the R2-backed audio same-origin under colinde.net/media/*.
+routes = [
+  { pattern = "colinde.net/media/*", zone_name = "colinde.net" }
+]

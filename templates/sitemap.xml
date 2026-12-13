@@ -1,0 +1,21 @@
+{#- Replaces Zola's built-in sitemap: lists the homepage plus only the episode
+    pages that pass the indexing rule in partials/indexing.html. -#}
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    <url>
+        <loc>{{ config.base_url | escape_xml | safe }}/</loc>
+    </url>
+    {%- set lista = get_section(path="colinde/_index.md") %}
+    <url>
+        <loc>{{ lista.permalink | escape_xml | safe }}</loc>
+    </url>
+    {%- set despre = get_section(path="despre/_index.md") %}
+    <url>
+        <loc>{{ despre.permalink | escape_xml | safe }}</loc>
+    </url>
+    {%- set indexing_mode = "sitemap" %}
+    {%- set root = get_section(path="_index.md") %}
+    {%- for page in root.pages %}
+    {%- include "partials/indexing.html" %}
+    {%- endfor %}
+</urlset>

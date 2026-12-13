@@ -1,0 +1,90 @@
+{# A–Z list of every episode, visible and crawlable (the homepage hides all but
+   the current track). It's a section, not a page, so it never shows up in the
+   root section's pages — i.e. not in the radio's track list. Sorted by title
+   (the root section's sort_by = "title", which ignores case and diacritics)
+   and grouped by the title's first letter with diacritics dropped, so titles
+   starting with Ș/Ț/Ă/Î/Â file under S/T/A/I instead of after Z. Not by slug:
+   slugs start with the author. #}
+{% extends "base.html" %}
+
+{% block title %}{{ section.extra.seo_title | default(value=section.title) }} | {{ config.title }}{% endblock title %}
+{% block description %}{{ section.description }}{% endblock description %}
+{% block extra_head %}
+{% include "partials/og_section.html" %}
+{% include "partials/breadcrumbs_jsonld.html" %}
+{% endblock extra_head %}
+
+{% block content %}
+{% set root = get_section(path="_index.md") %}
+{% set episodes = root.pages %}
+
+<article class="lista">
+    <h1>{{ section.title }}</h1>
+    {#- Romanian: "de" only when the last two digits are 00 or 20-99 (11 colinde, 25 de colinde). -#}
+    {%- set n = episodes | length %}{% set r = n % 100 %}
+    <p>{{ n }} {% if r == 0 or r >= 20 %}de {% endif %}colinde românești, în ordine alfabetică. Sau <a href="{{ get_url(path='/') }}">ascultă-le pe toate</a> în ordine aleatoare.</p>
+
+    {# Jump bar: one link per distinct first letter (episodes are sorted, so a
+       letter change marks a new group). #}
+    <nav class="lista-letters" aria-label="Litere">
+        {% set_global prev = "" %}
+        {% for ep in episodes %}
+            {% set letter = ep.title | truncate(length=1, end="") | upper | replace(from="Ă", to="A") | replace(from="Â", to="A") | replace(from="Î", to="I") | replace(from="Ș", to="S") | replace(from="Ş", to="S") | replace(from="Ț", to="T") | replace(from="Ţ", to="T") %}
+            {% if letter != prev %}<a href="#litera-{{ letter }}">{{ letter }}</a> {% set_global prev = letter %}{% endif %}
+        {% endfor %}
+    </nav>
+
+    {% set_global current = "" %}
+    {% for ep in episodes %}
+        {% set letter = ep.title | truncate(length=1, end="") | upper | replace(from="Ă", to="A") | replace(from="Â", to="A") | replace(from="Î", to="I") | replace(from="Ș", to="S") | replace(from="Ş", to="S") | replace(from="Ț", to="T") | replace(from="Ţ", to="T") %}
+        {% if letter != current %}
+            {% if current != "" %}</ul>{% endif %}
+            <h2 id="litera-{{ letter }}">{{ letter }}</h2>
+            <ul>
+            {% set_global current = letter %}
+        {% endif %}
+        {#- Duration first in the markup so it floats right on the entry's FIRST line;
+            title and artist wrap beside it. -#}
+        <li>{% if ep.extra.duration %}<small class="duration">{{ ep.extra.duration }}</small>{% endif %}<a href="{{ ep.permalink }}">{{ ep.title }}</a>{% if ep.extra.author %} <span class="artist">({{ ep.extra.author }})</span>{% endif %}</li>
+    {% endfor %}
+    {% if current != "" %}</ul>{% endif %}
+</article>
+
+<style>
+    .lista-letters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 0.75rem;
+        margin-bottom: 1.5rem;
+        font-weight: 600;
+    }
+    .lista ul {
+        columns: 18rem;
+        column-gap: 2rem;
+        padding-left: 1.1rem;
+    }
+    .lista li {
+        break-inside: avoid;
+        /* Tight lines within an entry (when the artist wraps), with the gap
+           between entries coming from the margin instead. */
+        line-height: 1.3;
+        margin-bottom: 0.45rem;
+    }
+    .lista li small,
+    .lista li .artist {
+        color: var(--pico-muted-color);
+    }
+    .lista li .artist {
+        font-size: 0.85em;
+    }
+    .lista li .duration {
+        float: right;
+        margin-left: 0.75rem;
+    }
+    .lista li::after {
+        content: "";
+        display: block;
+        clear: both;
+    }
+</style>
+{% endblock content %}

@@ -1,0 +1,21 @@
+{#- BreadcrumbList for Google ("Colinde › Toate colindele › Trei păstori").
+    Song pages hang off the A–Z list. Callers set `crumb_name` / `crumb_url`
+    for the last item (unset on the list itself), and `crumb_top = true` for
+    a page directly under the homepage (About). -#}
+{%- set top = crumb_top | default(value=false) -%}
+{%- set list_url = get_url(path="@/colinde/_index.md") -%}
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": {{ config.title | json_encode | safe }}, "item": {{ (config.base_url ~ "/") | json_encode | safe }}}
+        {%- if not top %},
+        {"@type": "ListItem", "position": 2, "name": "Toate colindele", "item": {{ list_url | json_encode | safe }}}
+        {%- endif %}
+        {%- if crumb_name %},
+        {"@type": "ListItem", "position": {% if top %}2{% else %}3{% endif %}, "name": {{ crumb_name | json_encode | safe }}, "item": {{ crumb_url | json_encode | safe }}}
+        {%- endif %}
+    ]
+}
+</script>

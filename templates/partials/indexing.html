@@ -1,0 +1,21 @@
+{#- One rule decides whether an episode page should be indexed; it's shared by
+    page.html (robots meta) and sitemap.xml (inclusion), so the two can't drift.
+    A page is indexable when it has an artist, an explicit `description` or
+    real body text (not just one of transcribe.py's placeholders). colinde.net
+    indexes every recording with an artist from the start: "<titlu> <artist>"
+    is searched even without lyrics (KEYWORDS.md). A page with only a title
+    and a player gets `noindex` and stays out of the sitemap.
+
+    Callers set `indexing_mode` before including:
+      "meta"    → emit <meta name="robots" content="noindex"> if NOT indexable
+      "sitemap" → emit a <url> entry if indexable -#}
+{%- set body_text = page.content | striptags | trim -%}
+{%- set indexable = page.extra.author or page.description or (body_text and body_text != "(instrumental — no lyrics)" and body_text != "(no lyrics detected)") -%}
+{%- if indexing_mode == "meta" and not indexable %}
+<meta name="robots" content="noindex">
+{%- elif indexing_mode == "sitemap" and indexable %}
+    <url>
+        <loc>{{ page.permalink | escape_xml | safe }}</loc>
+        <lastmod>{{ page.updated | default(value=page.date) }}</lastmod>
+    </url>
+{%- endif -%}

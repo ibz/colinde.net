@@ -1,0 +1,14 @@
+{#- Round play/pause, next and repeat buttons (styles in static/style.css). The page's
+    script toggles them; see index.html and page.html. -#}
+<div class="track-controls">
+    <button type="button" class="big-repeat-btn" aria-label="Repetă colinda" aria-pressed="false" title="Repetă colinda">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/></svg>
+    </button>
+    <button type="button" class="big-play-btn" aria-label="Ascultă">
+        <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5v17a1 1 0 0 0 1.5.86l14-8.5a1 1 0 0 0 0-1.72l-14-8.5A1 1 0 0 0 6 3.5z"/></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="5" height="17" rx="1.2"/><rect x="14" y="3.5" width="5" height="17" rx="1.2"/></svg>
+    </button>
+    <button type="button" class="big-next-btn" aria-label="Următoarea colindă">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 5.5v13a1 1 0 0 0 1.55.83L13 13.4v5.1a1 1 0 0 0 1.55.83l9-6.5a1 1 0 0 0 0-1.66l-9-6.5A1 1 0 0 0 13 5.5v5.1L4.05 4.67A1 1 0 0 0 2.5 5.5z"/></svg>
+    </button>
+</div>

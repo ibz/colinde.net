@@ -1,0 +1,7 @@
+/static/audio/
+/public/
+/cloudflare/.wrangler/
+__pycache__/
+
+# local deploy settings (see .env.example)
+/.env

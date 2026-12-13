@@ -1,0 +1,29 @@
+# The URL the site will be built for
+base_url = "https://colinde.net"
+title = "Colinde"
+description = "Radio online gratuit cu colinde românești tradiționale. Ascultă online sau descarcă MP3."
+default_language = "ro"
+
+# Whether to automatically compile all Sass files in the sass directory
+compile_sass = true
+
+# Whether to build a search index to be used later on by a JavaScript library
+build_search_index = false
+
+[markdown]
+
+[markdown.highlighting]
+theme = "catppuccin-mocha"
+
+[extra]
+# Podcast logo: shown large in the homepage hero, small in the nav bar, and used
+# as the lock-screen (Media Session) artwork.
+podcast_logo = "/logo.jpg"
+# Audio is served same-origin at /media/* (a Cloudflare Worker proxies these
+# requests to the R2-backed media.colinde.net). Same-origin is required for the
+# homepage's full-file prefetch to be reusable by the <audio> element, which is
+# what keeps playback alive on a locked screen.
+media_prefix = "https://colinde.net/media/"
+# GA4 measurement ID, e.g. "G-XXXXXXXXXX". Leave unset to ship no analytics.
+google_analytics_id = "G-40SP494XEW"
+# podcast_description = "Radioul tău cu colinde românești"

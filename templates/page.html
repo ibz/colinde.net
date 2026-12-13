@@ -1,0 +1,317 @@
+{# Episode page (originally based on SimplePod's page.html — see Credits in
+   README.md). Adds "Option C": when an episode's audio finishes, hand off to
+   the randomized radio on the index (see the script at the bottom). #}
+{% extends "base.html" %}
+
+{#- "<Titlu> – <Artist> (colind, MP3)"; "versuri" instead of "colind" once
+    the page has lyrics (KEYWORDS.md: "<titlu> versuri" is what people search). -#}
+{% block title %}{{ page.title }}{% if page.extra.author %} – {{ page.extra.author }}{% endif %} ({% if page.extra.transcription_score | default(value=0) > 0 and not page.extra.instrumental %}versuri{% else %}colind{% endif %}, MP3){% endblock title %}
+{% block description %}{% include "partials/meta_description.html" %}{% endblock description %}
+
+{% block extra_head %}
+{% set indexing_mode = "meta" %}{% include "partials/indexing.html" %}
+<meta property="og:title" content="{{ page.title }}{% if page.extra.author %} – {{ page.extra.author }}{% endif %}">
+<meta property="og:description" content="{% include "partials/meta_description.html" %}">
+<meta property="og:type" content="music.song">
+<meta property="og:url" content="{{ page.permalink | safe }}">
+{% if config.extra.podcast_logo %}
+<meta property="og:image" content="{{ get_url(path=config.extra.podcast_logo) }}">
+<meta property="og:image:width" content="800">
+<meta property="og:image:height" content="800">
+{% endif %}
+{% set crumb_name = page.title %}{% set crumb_url = page.permalink %}{% include "partials/breadcrumbs_jsonld.html" %}
+{% if page.extra.audio_file %}
+<meta property="og:audio" content="{% if config.extra.media_prefix %}{{ config.extra.media_prefix }}{{ page.extra.audio_file }}{% else %}{{ get_url(path=page.extra.audio_file) }}{% endif %}">
+{% endif %}
+{# schema.org structured data. Strings go through json_encode so quotes and
+   diacritics stay valid JSON; `duration` ("m:ss") becomes ISO 8601 (PTmMsS). #}
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "MusicRecording",
+    "name": {{ page.title | json_encode | safe }},
+    "url": {{ page.permalink | json_encode | safe }},
+    "inLanguage": "ro",
+    "genre": "Colinde românești",
+    {% if page.extra.author %}"byArtist": {"@type": "MusicGroup", "name": {{ page.extra.author | json_encode | safe }}},{% endif %}
+    {% if page.extra.duration %}{% set d = page.extra.duration | split(pat=":") %}"duration": "PT{{ d[0] | int }}M{{ d[1] | int }}S",{% endif %}
+    {% if page.extra.audio_file %}{% if config.extra.media_prefix %}{% set ld_audio = config.extra.media_prefix ~ page.extra.audio_file %}{% else %}{% set ld_audio = get_url(path=page.extra.audio_file) %}{% endif %}"audio": {
+        "@type": "AudioObject",
+        "contentUrl": {{ ld_audio | json_encode | safe }},
+        "encodingFormat": "audio/mpeg"
+    },{% endif %}
+    "isPartOf": {"@type": "WebSite", "@id": {{ (config.base_url ~ "/#website") | json_encode | safe }}, "name": {{ config.title | json_encode | safe }}, "url": {{ (config.base_url ~ "/") | json_encode | safe }}}
+}
+</script>
+<style>
+    /* The hero already shows the logo large; hide the small nav copy (same as
+       the index does), so the logo isn't shown twice. */
+    nav .podcast-logo {
+        display: none;
+    }
+
+    .episode-meta {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+    }
+    /* Push the download link to the far right of the meta row, no underline. */
+    .episode-meta .download-mp3 {
+        margin-left: auto;
+        text-decoration: none;
+    }
+
+    /* Facebook share button: brand blue with the white "f" logo. */
+    .share-fb {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        background: #1877f2;
+        color: #fff;
+        padding: 0.35rem 0.7rem;
+        border-radius: 6px;
+        text-decoration: none;
+        font-size: 0.85rem;
+        line-height: 1;
+    }
+    .share-fb:hover {
+        background: #0f66d0;
+        color: #fff;
+    }
+    .share-fb svg {
+        width: 14px;
+        height: 16px;
+        fill: currentColor;
+    }
+
+    /* Fixed player bar at the bottom — same as the index radio, for consistency. */
+    #radio-bar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1000;
+        background: var(--pico-background-color, #fff);
+        border-top: 1px solid var(--pico-muted-border-color, #ccc);
+        padding: 0.5rem 1rem calc(0.5rem + env(safe-area-inset-bottom));
+        box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.08);
+    }
+    #radio-now {
+        font-size: 0.9rem;
+        font-weight: 600;
+        margin-bottom: 0.35rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    #radio-bar audio {
+        width: 100%;
+        display: block;
+    }
+    /* Keep page content clear of the fixed bar. */
+    body {
+        padding-bottom: 8rem;
+    }
+
+    /* Round play/pause + next controls (styles in style.css); shown once the
+       script has wired them up. */
+    .track-controls {
+        display: none;
+    }
+    .track-controls.js-controls {
+        display: flex;
+    }
+</style>
+{% endblock extra_head %}
+
+{% block content %}
+{% if page.extra.audio_file %}
+{% if config.extra.media_prefix %}
+    {% set_global audio_url = config.extra.media_prefix ~ page.extra.audio_file %}
+{% else %}
+    {% set_global audio_url = get_url(path=page.extra.audio_file) %}
+{% endif %}
+{% endif %}
+
+{# Logo hero, shown the same way as the index at the beginning (linked home so
+   it doubles as the way back to the radio). #}
+{% if config.extra.podcast_logo %}
+<div class="hero-section">
+    <a href="{{ get_url(path='/') }}" aria-label="{{ config.title }}">
+        <img src="{{ get_url(path=config.extra.podcast_logo, cachebust=true) }}" alt="{{ config.title }}" class="hero-logo">
+    </a>
+</div>
+{% endif %}
+
+<article class="episode-full">
+    <header>
+        {% if page.extra.audio_file %}
+        <h1>{{ page.title }}</h1>
+        {% endif %}
+        <div class="episode-meta">
+            {% if page.extra.season and config.extra.show_season | default(value=true) %}
+            <span class="season">Sezonul {{ page.extra.season }}</span>
+            {% endif %}
+            {% if page.extra.author %}
+            <span class="author">{{ page.extra.author }}</span>
+            {% endif %}
+            <button type="button" class="copy-link" data-url="{{ page.permalink }}" aria-label="Copiază linkul" title="Copiază linkul">🔗</button>
+            <a class="share-fb" href="https://www.facebook.com/sharer/sharer.php?u={{ page.permalink | urlencode_strict }}" target="_blank" rel="noopener noreferrer" aria-label="Distribuie pe Facebook" title="Distribuie pe Facebook">
+                <svg viewBox="0 0 320 512" aria-hidden="true"><path d="M279.14 288l14.22-92.66h-88.91v-60.13c0-25.35 12.42-50.06 52.24-50.06h40.42V6.26S260.43 0 225.36 0c-73.22 0-121.08 44.38-121.08 124.72v70.62H22.89V288h81.39v224h100.17V288z"/></svg>
+                Distribuie
+            </a>
+            {% if page.extra.audio_file %}
+            <a class="download-mp3" href="{{ audio_url }}" download="{{ page.slug }}.mp3">⬇ Descarcă MP3</a>
+            {% endif %}
+        </div>
+    </header>
+
+    {% if page.extra.audio_file %}
+    {# The audio element itself lives in the fixed bottom bar (see #radio-bar
+       below); these are the surrounding playback actions. #}
+    <div class="audio-controls">
+        {% if page.extra.transcript %}
+        <div class="download-links">
+            <a href="{{ get_url(path=page.extra.transcript) }}">Descarcă transcrierea</a>
+        </div>
+        {% endif %}
+
+        {# Play/pause toggles the bottom player; next hands off to the randomized
+           radio on the index, resuming from the track after this episode (this
+           episode becomes a Repetă-able previous). #}
+        {% include "partials/track_controls.html" %}
+    </div>
+    {% endif %}
+
+    {% if page.description %}
+    <div class="episode-description">
+        <h2>Descriere</h2>
+        <p>{{ page.description }}</p>
+    </div>
+    {% endif %}
+
+    <div class="episode-content">
+        {{ page.content | safe }}
+    </div>
+
+    {# Invitation to email lyric corrections — shown once here (not baked into
+       each transcript), and only for episodes that actually have lyrics. It sits
+       outside .episode-content so the homepage's lyrics panel never picks it up. #}
+    {% if page.extra.transcription_score | default(value=0) > 0 %}
+    <p class="lyrics-suggestion"><em>Sugestii pentru îmbunătățirea textului? Email la contact@colinde.net. Mulțumesc!</em></p>
+    {% endif %}
+
+    {% if page.extra.show_notes and page.extra.show_notes | trim %}
+    <div class="show-notes">
+        <h2>Note</h2>
+        {{ page.extra.show_notes | markdown | safe }}
+    </div>
+    {% endif %}
+
+    {% if page.taxonomies.tags %}
+    <div class="tags">
+        <h3>Etichete:</h3>
+        <ul>
+            {% for tag in page.taxonomies.tags %}
+            <li><a href="{{ get_taxonomy_url(kind="tags", name=tag) }}">{{ tag }}</a></li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <nav class="episode-navigation">
+        {% if page.earlier %}
+        <a href="{{ page.earlier.permalink }}">← Anterioara: {{ page.earlier.title }}</a>
+        {% endif %}
+
+        {% if page.later %}
+        <a href="{{ page.later.permalink }}">Următoarea: {{ page.later.title }} →</a>
+        {% endif %}
+    </nav>
+</article>
+
+{% if page.extra.audio_file %}
+{# Fixed player bar at the bottom, matching the index radio for consistency. #}
+<div id="radio-bar">
+    <div id="radio-now"><span>{{ page.title }}{% if page.extra.author %} — {{ page.extra.author }}{% endif %}</span></div>
+    <audio id="radio-player" controls preload="metadata" style="width: 100%;">
+        <source src="{{ audio_url }}" type="audio/mpeg">
+        Browserul tău nu poate reda acest fișier audio.
+    </audio>
+</div>
+{% endif %}
+
+<script>
+    (function () {
+        // Copy-link button: copy this episode's URL to the clipboard.
+        var btn = document.querySelector('.copy-link');
+        if (btn) {
+            btn.addEventListener('click', function () {
+                navigator.clipboard.writeText(btn.getAttribute('data-url')).then(function () {
+                    var original = btn.textContent;
+                    btn.textContent = '✅';
+                    setTimeout(function () {
+                        btn.textContent = original;
+                    }, 2000);
+                });
+            });
+        }
+
+        // Hand off to the randomized radio on the index, telling it which episode
+        // we came from (so it resumes from the NEXT track and keeps this one as a
+        // Repetă-able previous) and that it should try to keep playing. Autoplay
+        // may be blocked across the navigation — the index reveals the track
+        // regardless, so the listener just taps play.
+        var INDEX_URL = "{{ get_url(path='/') }}";
+        {# `| safe`: this sits in a <script>, where the browser won't decode HTML
+           entities. Without it Zola escapes "/" to "&#x2F;" and the URL never
+           matches the (decoded) anchor hrefs the index compares against. #}
+        var FROM_URL = "{{ page.permalink | safe }}";
+        function handoffToRadio() {
+            try {
+                sessionStorage.setItem('colinde:radio-from', FROM_URL);
+                sessionStorage.setItem('colinde:radio-autoplay', '1');
+            } catch (e) {}
+            window.location.href = INDEX_URL;
+        }
+
+        var audio = document.getElementById('radio-player');
+        var controls = document.querySelector('.track-controls');
+
+        // Next button: jump to the radio immediately, from the next track.
+        var nextBtn = controls && controls.querySelector('.big-next-btn');
+        if (nextBtn) {
+            nextBtn.addEventListener('click', handoffToRadio);
+        }
+
+        // Play/pause toggle for the bottom player: play icon (controls.is-idle)
+        // while it is not running, pause icon while it is.
+        var playBtn = controls && controls.querySelector('.big-play-btn');
+        if (audio && playBtn) {
+            var setIdle = function (idle) {
+                controls.classList.toggle('is-idle', idle);
+                playBtn.setAttribute('aria-label', idle ? 'Ascultă' : 'Pauză');
+            };
+            playBtn.addEventListener('click', function () {
+                if (audio.paused) {
+                    audio.play().catch(function () {});
+                } else {
+                    audio.pause();
+                }
+            });
+            audio.addEventListener('play', function () { setIdle(false); });
+            audio.addEventListener('playing', function () { setIdle(false); });
+            audio.addEventListener('pause', function () { setIdle(audio.paused); });
+            setIdle(audio.paused);
+            controls.classList.add('js-controls');
+        }
+
+        // When this episode's audio finishes, hand off the same way.
+        if (audio) {
+            audio.addEventListener('ended', handoffToRadio);
+        }
+    })();
+</script>
+{% include "partials/repeat_script.html" %}
+{% endblock content %}

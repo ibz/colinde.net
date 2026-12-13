@@ -1,0 +1,31 @@
+{#- Repeat toggle for the round controls (partials/track_controls.html): loops
+    the shared player's current song (audio.loop, so "ended" never fires and
+    the player never moves on by itself; the next button still does). The
+    choice is kept for the browser session, so it carries over between the
+    song pages and the homepage. Include after the controls and the player. -#}
+<script>
+    (function () {
+        var audio = document.getElementById('radio-player');
+        var buttons = document.querySelectorAll('.big-repeat-btn');
+        if (!audio || !buttons.length) {
+            return;
+        }
+        var KEY = 'colinde:repeat';
+        function apply(on) {
+            audio.loop = on;
+            buttons.forEach(function (btn) {
+                btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+        }
+        var saved = false;
+        try { saved = sessionStorage.getItem(KEY) === '1'; } catch (e) {}
+        apply(saved);
+        buttons.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var on = !audio.loop;
+                apply(on);
+                try { sessionStorage.setItem(KEY, on ? '1' : '0'); } catch (e) {}
+            });
+        });
+    })();
+</script>

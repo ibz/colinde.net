@@ -1,0 +1,12 @@
+{#- schema.org Organization (who runs the site), printed in place inside a
+    JSON-LD block: in full on the homepage's @graph and as the About page's
+    mainEntity. Its @id, <base_url>/#organization, and the WebSite's,
+    <base_url>/#website, are what other pages refer to. -#}
+{
+        "@type": "Organization",
+        "@id": {{ (config.base_url ~ "/#organization") | json_encode | safe }},
+        "name": "colinde.net",
+        "url": {{ (config.base_url ~ "/") | json_encode | safe }},
+        {% if config.extra.podcast_logo %}"logo": {{ get_url(path=config.extra.podcast_logo) | json_encode | safe }},{% endif %}
+        "email": "contact@colinde.net"
+    }

@@ -1,0 +1,62 @@
+{# About page. A section (content/despre/_index.md), not a page, so it never
+   shows up among the root section's pages (the homepage shuffle, the A-Z list,
+   the sitemap's song entries). The text is the section's Markdown; the list
+   of performers below it is built from the songs, so it stays current. #}
+{% extends "base.html" %}
+
+{% block title %}{{ section.extra.seo_title | default(value=section.title) }}{% endblock title %}
+{% block description %}{{ section.description }}{% endblock description %}
+
+{% block extra_head %}
+{% include "partials/og_section.html" %}
+{% set crumb_top = true %}{% set crumb_name = section.title %}{% set crumb_url = section.permalink %}{% include "partials/breadcrumbs_jsonld.html" %}
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "AboutPage",
+    "name": {{ section.title | json_encode | safe }},
+    "url": {{ section.permalink | json_encode | safe }},
+    "description": {{ section.description | json_encode | safe }},
+    "inLanguage": "ro",
+    "isPartOf": {"@id": {{ (config.base_url ~ "/#website") | json_encode | safe }}},
+    "about": {"@id": {{ (config.base_url ~ "/#organization") | json_encode | safe }}},
+    "mainEntity": {% include "partials/organization_jsonld.html" %}
+}
+</script>
+{% endblock extra_head %}
+
+{% block content %}
+{% set root = get_section(path="_index.md") %}
+<article class="despre">
+    <h1>{{ section.title }}</h1>
+    {{ section.content | safe }}
+
+    {#- Performers with a song count each. Walk the songs sorted by author and
+        write a line at the LAST song of each author's run (the next song has
+        another author, or there is none). This Zola's template engine has no
+        map/filter/concat, so no list of distinct authors can be built first. -#}
+    {% set by_author = root.pages | sort(attribute="extra.author") %}
+    {% set_global n = 0 %}
+    <h2>Interpreți</h2>
+    <ul>
+    {% for p in by_author %}
+        {% if p.extra.author %}
+            {% set_global n = n + 1 %}
+            {% set next_author = "" %}
+            {% if not loop.last %}{% set next = by_author[loop.index] %}{% set next_author = next.extra.author | default(value="") %}{% endif %}
+            {% if next_author != p.extra.author %}
+                {% set r = n % 100 %}
+                <li>{{ p.extra.author }} <small>{{ n }} {% if r == 0 or r >= 20 %}de {% endif %}{% if n == 1 %}colindă{% else %}colinde{% endif %}</small></li>
+                {% set_global n = 0 %}
+            {% endif %}
+        {% endif %}
+    {% endfor %}
+    </ul>
+</article>
+
+<style>
+    .despre small {
+        color: var(--pico-muted-color);
+    }
+</style>
+{% endblock content %}
