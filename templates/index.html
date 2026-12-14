@@ -226,11 +226,14 @@
             <p>{{ episode.description }}</p>
             {% endif %}
             {% if episode.extra.audio_file %}
-            {% include "partials/track_controls.html" %}
             <button type="button" class="replay-btn secondary" aria-label="Repetă piesa">↻ Repetă</button>
             {% endif %}
         </article>
         {% endfor %}
+        {# The round controls, rendered once (not per track: one copy of the
+           SVG buttons per song adds up as the list grows). showArticleFor()
+           moves them into the current track; until then CSS keeps them hidden. #}
+        {% include "partials/track_controls.html" %}
     </div>
 
     {# Logo separator: JS moves this just before the current track, but only when
@@ -394,6 +397,7 @@
 
         // Mark this article as the current one: record it in the history and
         // show the current episode plus the previous HISTORY ones, hiding the rest.
+        var trackControls = list && list.querySelector('.track-controls');
         function showArticleFor(article) {
             if (!article) {
                 return;
@@ -425,6 +429,11 @@
                     dividerLogo.hidden = true;
                     if (heroLogo) { heroLogo.style.display = ''; }
                 }
+            }
+            // The one set of round controls goes with the current track, above
+            // its Repetă button (only shown on played tracks).
+            if (trackControls) {
+                article.insertBefore(trackControls, article.querySelector('.replay-btn'));
             }
             // Keep the current episode in view now that played ones stack above it.
             article.scrollIntoView({ behavior: 'smooth', block: 'center' });

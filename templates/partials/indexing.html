@@ -16,6 +16,12 @@
 {%- elif indexing_mode == "sitemap" and indexable %}
     <url>
         <loc>{{ page.permalink | escape_xml | safe }}</loc>
-        <lastmod>{{ page.updated | default(value=page.date) }}</lastmod>
+        {#- `page.updated` is null when unset, and `default` only replaces
+            undefined values, so pick the date explicitly. -#}
+        {%- if page.updated %}
+        <lastmod>{{ page.updated }}</lastmod>
+        {%- elif page.date %}
+        <lastmod>{{ page.date }}</lastmod>
+        {%- endif %}
     </url>
 {%- endif -%}
