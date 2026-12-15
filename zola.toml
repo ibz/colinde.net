@@ -25,5 +25,5 @@ podcast_logo = "/logo.jpg"
 # what keeps playback alive on a locked screen.
 media_prefix = "https://colinde.net/media/"
 # GA4 measurement ID, e.g. "G-XXXXXXXXXX". Leave unset to ship no analytics.
-google_analytics_id = "G-40SP494XEW"
+google_analytics_id = "G-F65QL42V6R"
 # podcast_description = "Radioul tău cu colinde românești"
